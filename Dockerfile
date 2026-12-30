@@ -16,7 +16,6 @@ COPY server/ ./
 COPY --from=web /app/web/dist /app/web/dist
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN mkdir -p /data && chown node /data
-VOLUME /data
 ENTRYPOINT ["docker-entrypoint.sh"]
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
