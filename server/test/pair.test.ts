@@ -324,3 +324,32 @@ test('pairing: only the browser with its own pairing proof can end its unshared 
   assert.equal((await makeApp(env, a.key)('/api/me')).status, 401);
   assert.equal((await env.DB.prepare("SELECT count(*) AS n FROM security_events WHERE kind = 'key.removed'").first<any>())!.n, 1);
 });
+
+test('pairing: a parent can revoke one display without signing out the other devices', async () => {
+  const env = makeEnv();
+  const admin = makeApp(env);
+  const anon = makeAnon(env);
+  async function pair(name: string) {
+    const start = await (await anon('/api/pair', { method: 'POST' })).json() as any;
+    const approval = await admin('/api/pair/approve', { method: 'POST', body: JSON.stringify({ code: start.code, name }) });
+    assert.equal(approval.status, 200);
+    const { keyId } = await approval.json() as { keyId: string };
+    const poll = await anon('/api/pair/poll', { method: 'POST', body: JSON.stringify(start) });
+    const { key } = await poll.json() as { key: string };
+    assert.ok(keyId && key);
+    return { keyId, key, request: makeApp(env, key) };
+  }
+
+  const tablet = await pair('Tablet');
+  const wall = await pair('Wall');
+  assert.equal((await tablet.request('/api/me')).status, 200);
+  assert.equal((await tablet.request('/api/lists')).status, 200);
+  assert.equal((await wall.request('/api/me')).status, 200);
+
+  assert.equal((await admin(`/api/keys/${tablet.keyId}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await tablet.request('/api/me')).status, 401);
+  assert.equal((await tablet.request('/api/lists')).status, 401);
+  assert.equal((await makeApp(env, tablet.key)('/api/me')).status, 401, 'reconnecting does not restore access');
+  assert.equal((await wall.request('/api/me')).status, 200);
+  assert.equal((await admin('/api/me')).status, 200);
+});
